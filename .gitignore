@@ -1,0 +1,4 @@
+*respaldo*.json
+node_modules/
+.env*
+*-debug.log
