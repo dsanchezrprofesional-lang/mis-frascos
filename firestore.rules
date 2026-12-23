@@ -1,6 +1,17 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Buzón: la tarea que lee el correo solo puede dejar avisos nuevos con su clave; solo la dueña o dueño los lee.
+    // La clave y el correo reales se ponen en la consola de Firebase, nunca en este repositorio.
+    match /buzon/{id} {
+      allow create: if id.matches('gm-[a-zA-Z0-9]{6,40}')
+        && request.resource.data.keys().hasOnly(['clave', 'fecha', 'json'])
+        && request.resource.data.clave == 'PON_AQUI_LA_CLAVE'
+        && request.resource.data.fecha is string && request.resource.data.fecha.size() == 10
+        && request.resource.data.json is string && request.resource.data.json.size() < 2000;
+      allow read: if request.auth != null && request.auth.token.email_verified
+        && request.auth.token.email == 'PON_AQUI_TU_CORREO';
+    }
     // Cada persona solo puede leer y escribir lo suyo.
     match /usuarios/{uid}/{doc=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;

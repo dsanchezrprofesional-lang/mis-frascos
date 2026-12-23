@@ -22,6 +22,9 @@ window.nube={
   entrar:()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()),
   salir:()=>auth.signOut(),
   abre,
+  // Avisos del banco que deja la tarea de Gmail. Si las reglas aún no lo permiten, no pasa nada.
+  buzon:(desde,f)=>fs.collection('buzon').where('fecha','>=',desde).onSnapshot(q=>f(q.docs.map(d=>({id:d.id,...d.data()}))),()=>{}),
+  recibe:(uid,id,docs)=>fs.runTransaction(async t=>{const b='usuarios/'+uid+'/',r=fs.doc(b+'avisos/'+id);if((await t.get(r)).exists)return false;Object.entries(docs).forEach(([k,v])=>t.set(fs.doc(b+k),v));return true}),
   // Carga un respaldo {"coleccion/id": {...}} solo si la cuenta está vacía.
   async importa(uid,o){
     const L=Object.entries(o||{}),id=/^[\w-]{1,100}$/;

@@ -84,7 +84,7 @@ const pad=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+pad(d.getMonth
 const dia=s=>{const[y,m,d]=s.split('-');return new Date(y,m-1,d||1)};
 const mesN=m=>dia(m).toLocaleDateString('es-MX',{month:'long',year:'numeric'});
 const CATS=['Súper','Comida fuera','Transporte','Coche','Perros','Celulares','Suscripciones','Salud','Salidas','Otro'];
-let uid,tk=null,db=null,S={frascos:null,deudas:null,movs:null,config:null,avisos:null},tab='frascos',mes=hoy().slice(0,7),busca='',pago=null,sheet=null,estado='',undo=null,busy=false;
+let vistos=null,correo=[],enBuzon=false,uid,tk=null,db=null,S={frascos:null,deudas:null,movs:null,config:null,avisos:null},tab='frascos',mes=hoy().slice(0,7),busca='',pago=null,sheet=null,estado='',undo=null,busy=false;
 const colores=['#c4145a','#a9561f','#5b9f2d','#f0a400','#ee4f57','#cdb27a','#7a3fa0','#1f8a8a'];
 const color=j=>/^#[0-9a-f]{6}$/i.test(j.color)?j.color:colores[0];
 
@@ -241,12 +241,30 @@ document.addEventListener('change',async e=>{
   if(e.target.id!=='modo')return;const v=e.target.checked;try{await db.doc('config/app').set({...app(),modoDeuda:v});avisa(v?'Modo deuda activado':'Modo deuda apagado')}catch(x){e.target.checked=!v;avisa(malo(x))}});
 
 window.addEventListener('nube-error',e=>avisa(malo(e.detail)));
+// Pasa los avisos del banco a tus movimientos, sin repetir los que ya anotaste.
+function revisaAviso({id,fecha,json}){
+  const x=JSON.parse(json),a=x.aviso||{},m=x.mov,k='avisos/'+id,F=/^\d{4}-\d\d-\d\d$/;if(!F.test(fecha))return null;
+  const t=(v,n=80)=>String(v??'').slice(0,n),duda=(motivo,o)=>({[k]:{estado:'revisar',fecha,motivo,monto:r2(+o.monto),nota:t(o.nota),cat:t(o.cat,20)||'Otro',de:J(o.de)?o.de:'corriente',con:t(o.con,40)||'ef'}});
+  if(!m)return a.estado==='revisar'&&+a.monto>0?duda(t(a.motivo),a):{[k]:{estado:'ignorado',fecha}};
+  const n=r2(+m.monto),D=m.deltas||{},fr=Object.keys(D).find(c=>J(c)),con=Object.keys(D).find(c=>c.startsWith('d:'));if(!(n>0))return null;
+  const o={monto:n,nota:m.nota,cat:m.cat,de:fr,con},bien=m.tipo==='gasto'&&fr&&D[fr]===-n&&Object.entries(D).every(([c,v])=>c===fr||(con&&S.deudas.some(d=>'d:'+d.id===con)&&(c===con||c==='apartado')&&v===n));
+  if(!bien)return duda('Revisa este gasto',o);
+  const ig=S.movs.filter(y=>!y.id.startsWith('gm-')&&y.tipo==='gasto'&&y.monto===n&&Math.abs(dia(y.fecha)-dia(fecha))<=9e7),fo=ig.find(y=>y.origen==='ticket'&&con&&y.deltas?.[con]&&!vistos.has('tk-'+y.id));
+  if(fo)return{[k]:{estado:'ignorado',fecha},['avisos/tk-'+fo.id]:{estado:'ignorado',fecha}};
+  if(ig.length)return duda('Quizá ya lo anotaste',o);
+  return{[k]:{estado:'listo',fecha},['movs/'+id]:{tipo:'gasto',monto:n,cat:t(m.cat,20),nota:t(m.nota),de:t(m.de),fecha,creado:+m.creado||Date.now(),deltas:D}}}
+let otra=false;
+async function recoge(){if(enBuzon){otra=true;return}if(!listo()||!vistos||!S.frascos.length)return;enBuzon=true;let c=0;
+  try{do{otra=false;for(const b of correo){if(vistos.has(b.id))continue;let d=null;try{d=revisaAviso(b)}catch{}if(!d)continue;if(await nube.recibe(uid,b.id,d)){Object.keys(d).forEach(k=>k.startsWith('avisos/')&&vistos.add(k.slice(7)));if(d['movs/'+b.id])c++}}}while(otra)}
+  catch{}finally{enBuzon=false}
+  if(c)avisa(c===1?'Se anotó 1 compra de tu correo':'Se anotaron '+c+' compras de tu correo')}
 function inicia(){
   const ok=new Set(),tm=setTimeout(()=>{estado='Sin conexión con tus datos; puede que no estén al día.';pinta()},10000);
-  const oye=(n,fn)=>db.collection(n).onSnapshot(q=>{S[n]=fn(q.docs.map(d=>({...d.data(),id:d.id})));if(!q.metadata.fromCache){ok.add(n);if(ok.size===5){clearTimeout(tm);estado=''}}else ok.delete(n);pinta()},()=>{clearTimeout(tm);estado='Se perdió la conexión con tus datos. Cierra y vuelve a abrir la app.';pinta()});
+  const oye=(n,fn)=>db.collection(n).onSnapshot(q=>{S[n]=fn(q.docs.map(d=>({...d.data(),id:d.id})));if(!q.metadata.fromCache){ok.add(n);if(ok.size===5){clearTimeout(tm);estado='';recoge()}}else ok.delete(n);pinta()},()=>{clearTimeout(tm);estado='Se perdió la conexión con tus datos. Cierra y vuelve a abrir la app.';pinta()});
   const ord=a=>a.sort((x,y)=>(x.orden||0)-(y.orden||0));
-  oye('avisos',a=>a.filter(x=>x.estado==='revisar'&&isFinite(x.monto)).sort((x,y)=>String(y.fecha).localeCompare(String(x.fecha))));oye('frascos',ord);oye('deudas',ord);
+  oye('avisos',a=>{vistos=new Set(a.map(x=>x.id));return a.filter(x=>x.estado==='revisar'&&isFinite(x.monto)).sort((x,y)=>String(y.fecha).localeCompare(String(x.fecha)))});oye('frascos',ord);oye('deudas',ord);
   oye('movs',a=>a.filter(m=>typeof m.fecha==='string'&&isFinite(m.monto)).sort((x,y)=>y.fecha.localeCompare(x.fecha)||(y.creado||0)-(x.creado||0)));
+  const d=new Date();d.setDate(d.getDate()-20);nube.buzon(iso(d),q=>{correo=q;if(ok.size===5)recoge()});
   oye('config',a=>Object.fromEntries(a.map(({id,...d})=>[id,d])));
 }
 pinta();
