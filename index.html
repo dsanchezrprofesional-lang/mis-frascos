@@ -268,6 +268,7 @@ function inicia(){
   oye('config',a=>Object.fromEntries(a.map(({id,...d})=>[id,d])));
 }
 pinta();
+if(sessionStorage.getItem('nueva')){sessionStorage.removeItem('nueva');avisa('La app se actualizó')}
 if(nube.lista)nube.sesion(u=>{const n=u?u.uid:null;if(uid&&n!==uid)return location.reload();if(n===uid)return;uid=n;pinta();if(uid){db=nube.abre(uid);inicia()}});
 }
 </script></body></html>

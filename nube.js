@@ -33,5 +33,14 @@ window.nube={
     if(!(await b.collection('frascos').limit(1).get({source:'server'})).empty)throw{ui:'Ya tienes datos guardados; no se cambió nada.'};
     const w=fs.batch();L.forEach(([k,v])=>w.set(fs.doc(b.path+'/'+k),v));await w.commit()}
 };
-if('serviceWorker'in navigator&&location.protocol==='https:'||location.hostname==='localhost')navigator.serviceWorker?.register('sw.js');
+// La app se actualiza sola: busca versión nueva al abrir y al volver a ella, y recarga cuando no interrumpe nada.
+if('serviceWorker'in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
+  const sw=navigator.serviceWorker,$q=s=>document.querySelector(s);let habia=!!sw.controller,ult=Date.now(),va=false;
+  const ocupada=()=>$q('dialog[open]')||$q('#entrar')||$q('#resp')||$q('#toast:not([hidden])');
+  const recarga=()=>{if(ocupada())return setTimeout(recarga,1500);sessionStorage.setItem('nueva','1');location.reload()};
+  sw.addEventListener('controllerchange',()=>{if(!habia){habia=true;return}if(!va){va=true;recarga()}});
+  sw.register('sw.js',{updateViaCache:'none'}).then(r=>{
+    const busca=()=>{if(document.visibilityState==='visible'&&Date.now()-ult>6e4){ult=Date.now();r.update().catch(()=>{})}};
+    document.addEventListener('visibilitychange',busca);setInterval(busca,6e5)}).catch(()=>{});
+}
 }

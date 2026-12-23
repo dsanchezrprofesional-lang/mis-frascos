@@ -8,3 +8,5 @@ App web instalable para controlar el dinero con 6 frascos. Los datos viven en Fi
 - `ticket.js` y `ocr/`: leen la foto de un ticket dentro del teléfono con Tesseract (licencia Apache 2.0).
 
 **No subas respaldos ni datos personales: el repositorio es público.**
+
+Al publicar cambios, sube el número de `frascos-vN` en `sw.js`: los teléfonos se actualizan solos.
